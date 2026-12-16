@@ -44,7 +44,7 @@ CFG_STUDIO = load_studio_config()
 def run_rclone(args: list[str], timeout: int = 300, check: bool = True):
     rclone_exe = CFG_STUDIO["rclone_exe"]
     rclone_conf = CFG_STUDIO["rclone_conf"]
-    cmd = [rclone_exe] + args + ["--config", rclone_conf, "--contimeout", "10s", "--timeout", "120s"]
+    cmd = [rclone_exe] + args + ["--config", rclone_conf, "--local-no-preallocate", "--local-no-sparse", "--contimeout", "10s", "--timeout", "120s"]
     print(f"☁️ rclone {' '.join(args)}", flush=True)
     r = subprocess.run(cmd, env=build_proxy_env(CFG_STUDIO), capture_output=True, text=True, timeout=timeout)
     if check and r.returncode != 0:
