@@ -1,0 +1,29 @@
+# Local configs & credentials (NEVER commit!)
+studio_config.json
+characters.json
+rclone.conf
+*.key
+*.pem
+.env
+
+# Large local media, weights & outputs
+models/
+gsv_models/
+refs/
+output/
+test_out/
+*.pth
+*.ckpt
+*.index
+*.wav
+*.flac
+*.mp3
+*.m4a
+*.ogg
+
+# Python / OS artifacts
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+Thumbs.db

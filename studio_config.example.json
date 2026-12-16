@@ -1,0 +1,15 @@
+{
+  "colab_exe": "",
+  "rclone_exe": "",
+  "rclone_conf": "",
+  "rclone_remote": "gdrive",
+  "drive_root": "AI_Voice_Studio",
+  "ffmpeg_exe": "",
+  "ffprobe_exe": "",
+  "models_dir": "./models",
+  "gsv_models_dir": "./gsv_models",
+  "gsv_refs_dir": "./refs",
+  "output_dir": "./output",
+  "default_gpu": "T4",
+  "proxy": ""
+}

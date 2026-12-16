@@ -1,0 +1,6 @@
+interface:
+  display_name: "Colab MSST + RVC Studio"
+  short_description: "Zero-click Google Colab GPU MSST 5-step separation, 0ms zero-drift Applio RVC AI covers, raw 3-track stereo mixing, and GPT-SoVITS v2ProPlus cloud TTS."
+  default_prompt: "Use $msst-rvc-cover to run the Google Colab MSST + RVC cover pipeline, mix local stems, or generate cloud GPT-SoVITS TTS."
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,17 @@
+{
+  "example_char": {
+    "aliases": ["demo", "示例角色"],
+    "gpt": "GPT_weights_v2ProPlus/your_char_gpt.ckpt",
+    "sovits": "SoVITS_weights_v2ProPlus/your_char_sovits.pth",
+    "ref_zh": [
+      "refs/example_zh.wav",
+      "这是一段中文参考音频对应的准确台词文本",
+      "中文"
+    ],
+    "ref_ja": [
+      "refs/example_ja.wav",
+      "これは日本語リファレンス音声の正確なテキストです",
+      "日文"
+    ]
+  }
+}
