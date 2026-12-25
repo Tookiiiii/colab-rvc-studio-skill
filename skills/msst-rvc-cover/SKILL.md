@@ -23,16 +23,20 @@ python3 <SCRIPTS>/check_env.py
 ```
 Fix any `[FAIL]` / `[WARN]` before touching Colab GPU:
 - **Missing `ffmpeg` (Linux/Ubuntu)**: `sudo apt-get update && sudo apt-get install -y ffmpeg` (macOS: `brew install ffmpeg`; Windows: `winget install Gyan.FFmpeg`, never BlueStacks `ffmpeg`).
-- **Missing `colab` CLI**: `uv tool install google-colab-cli` (installs `colab` to `~/.local/bin/colab`; ensure `~/.local/bin` is on `PATH` or let `_studio_config.py` auto-detect it; test with `colab -h`, **NOT** `--version`).
-- **`colab` CLI not signed in (`colab usage` fails)**: Start `colab login` (in background if non-interactive), hand the printed Google OAuth URL to the user, feed back their authorization code, and verify `colab usage` succeeds before proceeding.
+- **Missing `colab` CLI**: `uv tool install --with keyrings.alt google-colab-cli` (installs `colab` to `~/.local/bin/colab`; `--with keyrings.alt` is **required on headless Linux / Cloud AGY / WSL2** without a desktop D-Bus keyring so OAuth tokens persist across invocations; ensure `~/.local/bin` is on `PATH` or let `_studio_config.py` auto-detect it; test with `colab -h`, **NOT** `--version`).
+- **`colab` CLI not signed in (`colab usage` fails)**: Official `google-colab-cli` has **no** `colab login` subcommand — OAuth2 sign-in is triggered automatically on the first authenticated command:
+  - **Linux / macOS / Cloud AGY**: run `PYTHONUNBUFFERED=1 colab usage` (in background if non-interactive so the printed Google OAuth URL flushes immediately), hand the URL to the user, feed back their authorization code, and verify `colab usage` exits `0` with compute balance before proceeding.
+  - **Windows (PowerShell / CMD)**: run `colab usage` directly (PowerShell does not support `VAR=1 cmd` inline env prefixes).
 
 ### Step 0.3 · Choose Google Drive Bridge Automatically (Do NOT Force `rclone` on Cloud AGY!)
 `check_env.py` prints `Drive mode: ...`. Use the first matching path:
-1. **Mode A · Cloud AGY Native `gdrive` Plugin (`gdrive --version` works — BEST on Cloud AGY Linux VMs!)**:
+1. **Mode A · Cloud AGY Native `gdrive` Plugin (`gdrive auth status` reports `Logged in` — BEST on Cloud AGY Linux VMs!)**:
    - **No `rclone config` needed!** Always run bare `gdrive readonly ...` / `gdrive mutate ...` directly in the shell (so Antigravity's plugin auth & permission policy work natively), and pass `--no-drive-sync` to `cloud_cover.py` / `cloud_tts.py`:
      1. **Discover available models & songs first** (NEVER guess folder names when the user speaks in Chinese like "喜多" / "友希那"):
         ```bash
         gdrive readonly search --name-exact "AI_Voice_Studio" --json
+        # If multiple folders share the name (e.g. personal + shared), ALWAYS pick the one with "ownedByMe": true
+        # (or verify directly in My Drive root via `gdrive readonly ls --max 50 --json`)!
         gdrive readonly ls <AI_VOICE_STUDIO_ID> --json
         gdrive readonly ls <RVC_MODELS_FOLDER_ID> --json      # list exact model folder names
         gdrive readonly ls <MSST_INPUT_FOLDER_ID> --json      # list songs if song is on Drive
@@ -245,7 +249,7 @@ Always pass `--mdxc_batch_size 4 --mdxc_overlap 4 --use_autocast --normalization
 8. **Unaliased `[?]` orphan GPUs**: `colab stop --all` ignores `[?]` endpoints left by timed-out `colab new` calls; kill explicitly with `colab stop -s <endpoint-id>`.
 
 ### B. Host Network, Cloud AGY `gdrive`, Proxy & Transfer
-9. **Cloud AGY Linux VMs with `gdrive` plugin**: Do NOT force `rclone config`! Use bare `gdrive readonly ls/download` before `--no-drive-sync`, and bare `gdrive mutate mkdir/upload` afterward so Antigravity's plugin auth & permission rules work cleanly.
+9. **Cloud AGY Linux VMs (`gdrive` plugin & headless `colab`)**: Do NOT force `rclone config`! Verify login via `gdrive auth status` (not `gdrive --version`), pick `"ownedByMe": true` if multiple `AI_Voice_Studio` folders exist, and use bare `gdrive readonly ls/download` + `--no-drive-sync` + `gdrive mutate mkdir/upload`. Install `colab` with `uv tool install --with keyrings.alt google-colab-cli` (prevents headless `NoKeyringError`) and trigger OAuth via `PYTHONUNBUFFERED=1 colab usage` (Windows: `colab usage`; there is no `colab login`).
 10. **Linux vs Windows `rclone` flags**: `--local-no-preallocate --local-no-sparse` are Windows `rclone v1.76+` workarounds and can error on older Linux `apt install rclone`; our scripts automatically guard them with `sys.platform == "win32"`.
 11. **Non-fatal `rclone.conf` writeback notice**: Sandbox `Access is denied` on OAuth token save does not break completed transfers (`rc == 0`).
 12. **Slow proxy + uncaught `TimeoutExpired`**: Catch `TimeoutExpired` inside download loops with `300–420s` timeouts & 5 retries; pull MP3s before large FLACs so timeouts never trigger `finally` to kill a finished VM.

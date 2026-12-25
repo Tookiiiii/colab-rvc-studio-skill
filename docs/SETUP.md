@@ -30,16 +30,21 @@ sudo apt update && sudo apt install -y python3 ffmpeg rclone
 
 ## 2. 安装并登录 Google Colab CLI
 
-1. 安装 Google 官方 `google-colab-cli`（推荐使用 `uv` 秒装，安装后确认能运行 `colab -h`；Linux/macOS/Windows 默认安装在 `~/.local/bin/colab`）：
+1. 安装 Google 官方 `google-colab-cli`（推荐使用 `uv` 秒装，安装后确认能运行 `colab -h`；Linux/macOS/Windows 默认安装在 `~/.local/bin/colab`；**加 `--with keyrings.alt` 可避免无头 Linux / 云端 VM / WSL2 缺少桌面钥匙串导致登录态无法保存**）：
    ```bash
-   uv tool install google-colab-cli
+   uv tool install --with keyrings.alt google-colab-cli
    colab -h
    ```
-2. 执行登录：
-   ```bash
-   colab login
-   ```
-   按终端输出的授权链接在浏览器登录你的 Google 账号（免费 T4 账号或 Colab Pro 账号均可），把回调码粘回终端即可完成永久登录。
+2. 首次触发 OAuth2 登录（官方 `google-colab-cli` **没有** `colab login` 子命令，直接运行 `colab usage` 即可自动触发授权流程）：
+   - **Linux / macOS（尤其无头服务器 / 云端非交互终端）**：
+     ```bash
+     PYTHONUNBUFFERED=1 colab usage
+     ```
+   - **Windows（PowerShell / CMD）**：直接运行（PowerShell 不支持 `VAR=1 cmd` 前缀语法）：
+     ```powershell
+     colab usage
+     ```
+   按终端输出的授权链接在浏览器登录你的 Google 账号（免费 T4 账号或 Colab Pro 账号均可），把页面显示的授权码（Authorization Code）粘回终端即可完成持久化登录。
 3. 验证授权是否生效：
    ```bash
    colab usage
@@ -47,7 +52,7 @@ sudo apt update && sudo apt install -y python3 ffmpeg rclone
    ```
    - 能看到 `Current balance` / `Active assignments: 0` 即表示打通。
 
-> 💡 **云端 Antigravity (Ubuntu Linux VM) 特别提示**：如果机器已登录 Antigravity 官方 `gdrive` 插件（`gdrive --version` 可用），**完全不需要配 `rclone`**！只需装好 `ffmpeg`（`sudo apt-get install -y ffmpeg`）和 `google-colab-cli`（`uv tool install google-colab-cli && colab login`），用 `gdrive readonly download` 拉取模型与原曲后加 `--no-drive-sync` 跑 `cloud_cover.py`，跑完再用 `gdrive mutate upload` 回传即可——海外骨干网直连速度极快！
+> 💡 **云端 Antigravity (Ubuntu Linux VM) 特别提示**：如果机器已登录 Antigravity 官方 `gdrive` 插件（`gdrive auth status` 显示 `Logged in`），**完全不需要配 `rclone`**！只需装好 `ffmpeg`（`sudo apt-get update && sudo apt-get install -y ffmpeg`）和 `google-colab-cli`（`uv tool install --with keyrings.alt google-colab-cli`，再用 `PYTHONUNBUFFERED=1 colab usage` 完成一次授权），用 `gdrive readonly download` 拉取模型与原曲后加 `--no-drive-sync` 跑 `cloud_cover.py`，跑完再用 `gdrive mutate upload` 回传即可——海外骨干网直连速度极快！
 
 ---
 

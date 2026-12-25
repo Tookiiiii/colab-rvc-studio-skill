@@ -64,13 +64,16 @@
 1. **Python 3.10+** 与 **完整版 FFmpeg**（推荐 `winget install Gyan.FFmpeg` / `scoop install ffmpeg` / `brew install ffmpeg`；Windows 用户注意避开 BlueStacks 自带的不支持 FLAC 的阉割版 `ffmpeg.exe`）。
 2. **安装官方 `google-colab-cli` 并完成一次登录授权**：
    ```bash
-   # 推荐用 uv 一键安装（会装进 ~/.local/bin/colab）：
-   uv tool install google-colab-cli
+   # 推荐用 uv 一键安装（会装进 ~/.local/bin/colab；加 --with keyrings.alt 确保无头 Linux / 云端 VM / WSL2 也能持久保存登录态）：
+   uv tool install --with keyrings.alt google-colab-cli
 
-   # 安装完成后执行一次交互登录，按终端提示在浏览器完成 Google 账号授权：
-   colab login
+   # 官方 google-colab-cli 没有 `colab login` 子命令，首次运行 `colab usage` 会自动触发 Google OAuth2 授权：
+   # - Linux / macOS（尤其云端无头/非交互终端，加 PYTHONUNBUFFERED=1 防止提示缓冲）：
+   PYTHONUNBUFFERED=1 colab usage
+   # - Windows (PowerShell / CMD，注意 PowerShell 不支持 VAR=1 前缀，直接运行即可)：
+   colab usage
 
-   # 看到当前余额/配额即代表云端算力钥匙已配好：
+   # 按终端提示在浏览器完成授权并粘贴回调码；再次看到余额/配额即代表云端算力钥匙已配好：
    colab usage
    ```
    - 免费 Google 账号即可使用 **T4 GPU**；Colab Pro 账号可额外使用更快的 **L4**（并查看算力点余额）。
