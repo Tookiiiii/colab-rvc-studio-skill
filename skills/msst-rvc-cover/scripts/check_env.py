@@ -38,24 +38,40 @@ def main() -> int:
     print("------------------------------------------------------------")
 
     # 1. colab CLI
+    colab_login_hint = "colab usage" if sys.platform == "win32" else "PYTHONUNBUFFERED=1 colab usage"
     colab_path = _check_bin(cfg["colab_exe"])
     if colab_path:
         print(f"  [OK] colab CLI   : {colab_path}")
         if not args.skip_remote:
             try:
-                r = subprocess.run([colab_path, "usage"], capture_output=True, text=True, timeout=20)
+                r = subprocess.run(
+                    [colab_path, "usage"],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=20,
+                )
                 if r.returncode == 0:
                     first_lines = " | ".join(ln.strip() for ln in r.stdout.splitlines() if ln.strip())
                     print(f"  [OK] colab auth  : {first_lines}")
                 else:
                     ok = False
-                    print(f"  [FAIL] colab auth: run `colab login` first ({r.stderr.strip()[:140]})")
+                    combined = f"{r.stdout}\n{r.stderr}".lower()
+                    if "authorize colab-cli" in combined or "authorization code" in combined:
+                        print(f"  [FAIL] colab auth: not signed in! Run `{colab_login_hint}` to complete Google OAuth sign-in.")
+                    else:
+                        detail = (r.stderr.strip() or r.stdout.strip())[:140]
+                        print(f"  [FAIL] colab auth: run `{colab_login_hint}` first ({detail})")
             except Exception as e:
                 ok = False
                 print(f"  [FAIL] colab auth: {e}")
     else:
         ok = False
-        print("  [FAIL] colab CLI : not found! Install via `uv tool install google-colab-cli` then run `colab login`.")
+        print(
+            "  [FAIL] colab CLI : not found! Install via "
+            "`uv tool install --with keyrings.alt google-colab-cli` "
+            f"then sign in via `{colab_login_hint}`."
+        )
 
     # 2. ffmpeg / ffprobe
     ff_path = _check_bin(cfg["ffmpeg_exe"])
@@ -63,7 +79,7 @@ def main() -> int:
         if "bluestacks" in ff_path.lower():
             print(f"  [WARN] ffmpeg    : {ff_path} (BlueStacks build lacks FLAC! Install full ffmpeg.)")
         else:
-            r = subprocess.run([ff_path, "-version"], capture_output=True, text=True, timeout=10)
+            r = subprocess.run([ff_path, "-version"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
             ver = r.stdout.splitlines()[0] if r.stdout else "unknown"
             print(f"  [OK] ffmpeg      : {ff_path} ({ver[:55]})")
     else:
@@ -75,14 +91,31 @@ def main() -> int:
     has_gdrive_plugin = False
     if gdrive_path:
         try:
-            rg = subprocess.run([gdrive_path, "--version"], capture_output=True, text=True, timeout=10)
-            if rg.returncode == 0:
+            rg = subprocess.run(
+                [gdrive_path, "auth", "status"],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            g_out = f"{rg.stdout}\n{rg.stderr}"
+            g_low = g_out.lower()
+            is_logged_in = (
+                rg.returncode == 0
+                and "logged in" in g_low
+                and "not logged in" not in g_low
+                and "needs authentication" not in g_low
+            )
+            if is_logged_in:
                 has_gdrive_plugin = True
-                gver = (rg.stdout.strip() or rg.stderr.strip()).splitlines()[0][:55]
-                print(f"  [OK] gdrive CLI  : {gdrive_path} ({gver})")
+                status_line = next((ln.strip() for ln in rg.stdout.splitlines() if ln.strip()), "Logged in")[:55]
+                print(f"  [OK] gdrive CLI  : {gdrive_path} ({status_line})")
                 print("         Tip (Cloud AGY): pull models/songs via `gdrive readonly ls/download`, run with `--no-drive-sync`, upload via `gdrive mutate upload`!")
-        except Exception:
-            pass
+            else:
+                reason = next((ln.strip() for ln in g_out.splitlines() if ln.strip()), f"rc={rg.returncode}")[:80]
+                print(f"  [INFO] gdrive CLI: found at {gdrive_path} but not signed in ({reason}; optional if using rclone or --no-drive-sync).")
+        except Exception as e:
+            print(f"  [INFO] gdrive CLI: status check skipped ({e}; optional if using rclone or --no-drive-sync).")
 
     # 4. rclone (optional if using gdrive plugin CLI or local-only --no-drive-sync)
     rc_path = _check_bin(cfg["rclone_exe"])
@@ -98,6 +131,7 @@ def main() -> int:
                     r = subprocess.run(
                         [rc_path, "lsd", remote_target, "--config", str(rc_conf), "--contimeout", "10s", "--timeout", "20s"],
                         env=build_proxy_env(cfg),
+                        stdin=subprocess.DEVNULL,
                         capture_output=True,
                         text=True,
                         timeout=30,

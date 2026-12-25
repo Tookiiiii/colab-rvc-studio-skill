@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -24,6 +25,7 @@ def colab_cmd(args: list[str], timeout: int = 45, retries: int = 6) -> subproces
         try:
             res = subprocess.run(
                 [COLAB_EXE] + args,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -33,6 +35,9 @@ def colab_cmd(args: list[str], timeout: int = 45, retries: int = 6) -> subproces
             if res.returncode == 0:
                 return res
             last = res
+            combined = f"{res.stdout}\n{res.stderr}".lower()
+            if "authorize colab-cli" in combined or "enter the authorization code" in combined:
+                break
         except subprocess.TimeoutExpired:
             last = None
         if attempt < retries:
@@ -49,9 +54,25 @@ def ensure_session(session: str, gpu: str = "T4") -> None:
         res = colab_cmd(["sessions"], timeout=30, retries=2)
     except RuntimeError as e:
         msg = str(e).lower()
-        if any(k in msg for k in ("login", "auth", "credential", "token", "unauthorized", "not found")):
+        if any(
+            k in msg
+            for k in (
+                "login",
+                "auth",
+                "authorize",
+                "authorization code",
+                "credential",
+                "token",
+                "unauthorized",
+                "not found",
+                "eof",
+            )
+        ):
+            login_cmd = "colab usage" if sys.platform == "win32" else "PYTHONUNBUFFERED=1 colab usage"
             raise RuntimeError(
-                f"colab CLI authentication/binary check failed. Run `colab login` (or `uv tool install google-colab-cli && colab login`) first!\nDetails: {e}"
+                "colab CLI authentication/binary check failed. "
+                "Install via `uv tool install --with keyrings.alt google-colab-cli` "
+                f"and complete Google OAuth sign-in via `{login_cmd}` (Windows: `colab usage`) first!\nDetails: {e}"
             ) from e
         raise
     if f"[{session}]" not in res.stdout:
