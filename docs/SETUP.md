@@ -30,7 +30,11 @@ sudo apt update && sudo apt install -y python3 ffmpeg rclone
 
 ## 2. 安装并登录 Google Colab CLI
 
-1. 安装 Google 官方 [colab-cli](https://github.com/googlecolab/colab-cli)（安装后确认终端能直接运行 `colab --version`；Windows 默认安装在 `%USERPROFILE%\.local\bin\colab.exe`）。
+1. 安装 Google 官方 `google-colab-cli`（推荐使用 `uv` 秒装，安装后确认能运行 `colab -h`；Linux/macOS/Windows 默认安装在 `~/.local/bin/colab`）：
+   ```bash
+   uv tool install google-colab-cli
+   colab -h
+   ```
 2. 执行登录：
    ```bash
    colab login
@@ -42,6 +46,8 @@ sudo apt update && sudo apt install -y python3 ffmpeg rclone
    colab sessions
    ```
    - 能看到 `Current balance` / `Active assignments: 0` 即表示打通。
+
+> 💡 **云端 Antigravity (Ubuntu Linux VM) 特别提示**：如果机器已登录 Antigravity 官方 `gdrive` 插件（`gdrive --version` 可用），**完全不需要配 `rclone`**！只需装好 `ffmpeg`（`sudo apt-get install -y ffmpeg`）和 `google-colab-cli`（`uv tool install google-colab-cli && colab login`），用 `gdrive readonly download` 拉取模型与原曲后加 `--no-drive-sync` 跑 `cloud_cover.py`，跑完再用 `gdrive mutate upload` 回传即可——海外骨干网直连速度极快！
 
 ---
 

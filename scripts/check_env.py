@@ -55,7 +55,7 @@ def main() -> int:
                 print(f"  [FAIL] colab auth: {e}")
     else:
         ok = False
-        print("  [FAIL] colab CLI : not found! Install official colab-cli and run `colab login`.")
+        print("  [FAIL] colab CLI : not found! Install via `uv tool install google-colab-cli` then run `colab login`.")
 
     # 2. ffmpeg / ffprobe
     ff_path = _check_bin(cfg["ffmpeg_exe"])
@@ -67,11 +67,27 @@ def main() -> int:
             ver = r.stdout.splitlines()[0] if r.stdout else "unknown"
             print(f"  [OK] ffmpeg      : {ff_path} ({ver[:55]})")
     else:
-        print("  [WARN] ffmpeg    : not found locally (only needed for local mixing / --keep-stems WAV).")
+        hint = "sudo apt-get update && sudo apt-get install -y ffmpeg" if sys.platform.startswith("linux") else "winget install Gyan.FFmpeg / brew install ffmpeg"
+        print(f"  [WARN] ffmpeg    : not found locally (install via `{hint}`).")
 
-    # 3. rclone (optional if user works local-only with --no-drive-sync)
+    # 3. Cloud AGY native `gdrive` plugin CLI (preferred on Cloud AGY Linux VMs!)
+    gdrive_path = shutil.which("gdrive")
+    has_gdrive_plugin = False
+    if gdrive_path:
+        try:
+            rg = subprocess.run([gdrive_path, "--version"], capture_output=True, text=True, timeout=10)
+            if rg.returncode == 0:
+                has_gdrive_plugin = True
+                gver = (rg.stdout.strip() or rg.stderr.strip()).splitlines()[0][:55]
+                print(f"  [OK] gdrive CLI  : {gdrive_path} ({gver})")
+                print("         Tip (Cloud AGY): pull models/songs via `gdrive readonly ls/download`, run with `--no-drive-sync`, upload via `gdrive mutate upload`!")
+        except Exception:
+            pass
+
+    # 4. rclone (optional if using gdrive plugin CLI or local-only --no-drive-sync)
     rc_path = _check_bin(cfg["rclone_exe"])
     rc_conf = pathlib.Path(cfg["rclone_conf"])
+    has_rclone_bridge = False
     if rc_path:
         print(f"  [OK] rclone      : {rc_path}")
         if rc_conf.exists():
@@ -87,17 +103,26 @@ def main() -> int:
                         timeout=30,
                     )
                     if r.returncode == 0:
+                        has_rclone_bridge = True
                         dirs = [ln.split()[-1] for ln in r.stdout.splitlines() if ln.strip()]
                         print(f"  [OK] Drive sync  : {remote_target} -> {dirs or '(empty folder)'}")
                     else:
                         print(f"  [WARN] Drive sync: cannot list {remote_target} ({r.stderr.strip().splitlines()[-1] if r.stderr.strip() else r.returncode})")
-                        print("         Tip: if you only use local models, pass --no-drive-sync.")
+                        print("         Tip: pass --no-drive-sync if using local models or gdrive plugin CLI.")
                 except Exception as e:
                     print(f"  [WARN] Drive sync check error: {e}")
+            else:
+                has_rclone_bridge = True
         else:
-            print(f"  [WARN] rclone.conf missing at {rc_conf} (run `rclone config` for Drive sync, or pass --no-drive-sync).")
+            print(f"  [INFO] rclone    : no rclone.conf at {rc_conf} (optional if using gdrive plugin CLI or --no-drive-sync).")
     else:
-        print("  [WARN] rclone    : not found (optional; needed for Google Drive bridge, skip with --no-drive-sync).")
+        if has_gdrive_plugin:
+            print("  [INFO] rclone    : not installed (not needed — native `gdrive` plugin CLI is already available!).")
+        else:
+            print("  [INFO] rclone    : not found (optional; needed only for rclone Drive sync, skip with --no-drive-sync).")
+
+    bridge_mode = "rclone auto-bridge" if has_rclone_bridge else ("Cloud AGY gdrive plugin CLI + --no-drive-sync" if has_gdrive_plugin else "local-only (--model-dir + --no-drive-sync)")
+    print(f"  Drive mode  : {bridge_mode}")
 
     # 4. Local RVC models
     mdir = pathlib.Path(cfg["models_dir"])

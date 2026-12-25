@@ -44,7 +44,14 @@ CFG_STUDIO = load_studio_config()
 def run_rclone(args: list[str], timeout: int = 300, check: bool = True):
     rclone_exe = CFG_STUDIO["rclone_exe"]
     rclone_conf = CFG_STUDIO["rclone_conf"]
-    cmd = [rclone_exe] + args + ["--config", rclone_conf, "--multi-thread-streams", "0", "--local-no-preallocate", "--local-no-sparse", "--contimeout", "10s", "--timeout", "120s"]
+    if not (shutil.which(rclone_exe) or os.path.exists(rclone_exe)) or not os.path.exists(rclone_conf):
+        raise RuntimeError(
+            "rclone is not installed or rclone.conf is missing. "
+            "On Cloud AGY with the `gdrive` plugin, download models/songs with `gdrive readonly download` and run with `--model-dir ... --no-drive-sync`; "
+            "otherwise place models locally or run `rclone config`."
+        )
+    win_flags = ["--multi-thread-streams", "0", "--local-no-preallocate", "--local-no-sparse"] if sys.platform == "win32" else []
+    cmd = [rclone_exe] + args + ["--config", rclone_conf] + win_flags + ["--contimeout", "10s", "--timeout", "120s"]
     print(f"☁️ rclone {' '.join(args)}", flush=True)
     r = subprocess.run(cmd, env=build_proxy_env(CFG_STUDIO), capture_output=True, text=True, timeout=timeout)
     if check and r.returncode != 0:
@@ -553,6 +560,8 @@ def main():
                 _pp.write_text(_ptxt.replace(_old_chunk, _new_chunk, 1), encoding="utf-8")
                 log("✅ Patched Applio pipeline.py: 320-sample even-frame zero-drift fix applied!")
         if not os.path.exists(PY):
+            if not shutil.which("uv"):
+                sh("pip install --no-cache-dir -q uv")
             sh(f"uv venv {{VENV}} --python 3.11 --seed")
             uv_bin = shutil.which("uv")
             if uv_bin:

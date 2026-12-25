@@ -45,7 +45,15 @@ def colab_cmd(args: list[str], timeout: int = 45, retries: int = 6) -> subproces
 
 
 def ensure_session(session: str, gpu: str = "T4") -> None:
-    res = colab_cmd(["sessions"], timeout=30)
+    try:
+        res = colab_cmd(["sessions"], timeout=30, retries=2)
+    except RuntimeError as e:
+        msg = str(e).lower()
+        if any(k in msg for k in ("login", "auth", "credential", "token", "unauthorized", "not found")):
+            raise RuntimeError(
+                f"colab CLI authentication/binary check failed. Run `colab login` (or `uv tool install google-colab-cli && colab login`) first!\nDetails: {e}"
+            ) from e
+        raise
     if f"[{session}]" not in res.stdout:
         print(f"▶ Provisioning Colab {gpu} session '{session}'...", flush=True)
         colab_cmd(["new", "-s", session, "--gpu", gpu], timeout=120, retries=3)

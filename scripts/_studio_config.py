@@ -26,9 +26,12 @@ def _find_colab_exe(configured: str = "") -> str:
     if found:
         return found
     home = pathlib.Path.home()
+    exe_name = "colab.exe" if sys.platform == "win32" else "colab"
     candidates = [
-        home / ".local" / "bin" / ("colab.exe" if sys.platform == "win32" else "colab"),
-        home / ".cargo" / "bin" / ("colab.exe" if sys.platform == "win32" else "colab"),
+        home / ".local" / "bin" / exe_name,
+        home / ".cargo" / "bin" / exe_name,
+        home / "go" / "bin" / exe_name,
+        pathlib.Path("/usr/local/bin") / exe_name,
     ]
     for c in candidates:
         if c.exists():
@@ -130,7 +133,10 @@ def load_studio_config(config_path: str | None = None) -> dict[str, Any]:
     ])
 
     raw: dict[str, Any] = {}
-    base_dir = REPO_ROOT
+    # If invoked directly from an installed skill dir (e.g. ~/.gemini/config/skills/msst-rvc-cover/scripts/)
+    # without a local studio_config.json, keep models/output inside the user's current workspace (cwd)!
+    in_skill_dir = REPO_ROOT.name == "msst-rvc-cover" and (REPO_ROOT / "SKILL.md").exists()
+    base_dir = pathlib.Path.cwd() if in_skill_dir else REPO_ROOT
     loaded_from = ""
     for cand in candidates:
         if cand.exists() and cand.is_file():

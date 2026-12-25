@@ -1,81 +1,139 @@
 ---
 name: msst-rvc-cover
-description: Battle-tested Google Colab GPU workflow for J-Rock / anime (BanG Dream!) MSST 5-step vocal extraction, 0ms zero-drift Applio RVC v2 AI covers, raw 3-track stereo mixing, and GPT-SoVITS v2ProPlus cloud character TTS. Zero-click local bridge (no rclone inside Colab, no drivemount popups), complete specialized-case decision rules, measured T4/L4 timings, and verified pitfalls.
+description: Battle-tested Google Colab GPU workflow for J-Rock / anime (BanG Dream!) MSST 5-step vocal extraction, 0ms zero-drift Applio RVC v2 AI covers, raw 3-track stereo mixing, and GPT-SoVITS v2ProPlus cloud character TTS. Self-contained for a zero-memory local or Cloud AGY (Ubuntu Linux) Agent — supports native Cloud AGY `gdrive` plugin CLI, local `rclone` bridge, or local-only mode, with exact cold-start bootstrap steps, specialized-case decision rules, measured T4/L4 timings, and 30 verified pitfalls.
 ---
 
 # Colab MSST + RVC Studio (`msst-rvc-cover`)
 
-> **Cold-Start Rule for Any Agent**: Do NOT improvise model chains, do NOT add post-processing EQ/reverb/limiters, do NOT install or run `rclone` inside Colab, and do NOT use `colab drivemount`. Run `python scripts/check_env.py` once to verify setup, then follow Section 1 (Shortest Path) verbatim unless the song hits one of the specialized cases in Section 4.
+> **Zero-Memory Golden Rule**: Do NOT improvise model chains, do NOT add post-processing EQ/reverb/limiters, do NOT install or run `rclone` inside Colab, and do NOT use `colab drivemount`. Execute **Section 0** first on any fresh/cloud machine, then follow **Section 1** verbatim unless the song hits a specialized case in **Section 4**.
+
+---
+
+## 0. Zero-Memory Cold-Start & Cloud AGY Protocol (零记忆 / 云端 AGY 首跑必读)
+
+Follow these 5 deterministic steps when starting on a brand-new machine or a zero-memory Cloud AGY Linux VM (e.g., Ubuntu 24.04):
+
+### Step 0.1 · Locate Scripts & Python Binary
+- Use **`python3`** on Linux/macOS (`python` on Windows).
+- Set `<SCRIPTS>` to `./scripts` if you are inside the cloned `colab-rvc-studio-skill` repo; otherwise use **`<SKILL_DIR>/scripts`** (all 5 portable scripts — `check_env.py`, `cloud_cover.py`, `cloud_tts.py`, `_colab_async.py`, `_studio_config.py` — are bundled directly inside this skill directory and automatically store `models/` and `output/` in your current working directory!).
+
+### Step 0.2 · Run Environment Doctor ONCE & Auto-Install Missing Tools
+```bash
+python3 <SCRIPTS>/check_env.py
+```
+Fix any `[FAIL]` / `[WARN]` before touching Colab GPU:
+- **Missing `ffmpeg` (Linux/Ubuntu)**: `sudo apt-get update && sudo apt-get install -y ffmpeg` (macOS: `brew install ffmpeg`; Windows: `winget install Gyan.FFmpeg`, never BlueStacks `ffmpeg`).
+- **Missing `colab` CLI**: `uv tool install google-colab-cli` (installs `colab` to `~/.local/bin/colab`; ensure `~/.local/bin` is on `PATH` or let `_studio_config.py` auto-detect it; test with `colab -h`, **NOT** `--version`).
+- **`colab` CLI not signed in (`colab usage` fails)**: Start `colab login` (in background if non-interactive), hand the printed Google OAuth URL to the user, feed back their authorization code, and verify `colab usage` succeeds before proceeding.
+
+### Step 0.3 · Choose Google Drive Bridge Automatically (Do NOT Force `rclone` on Cloud AGY!)
+`check_env.py` prints `Drive mode: ...`. Use the first matching path:
+1. **Mode A · Cloud AGY Native `gdrive` Plugin (`gdrive --version` works — BEST on Cloud AGY Linux VMs!)**:
+   - **No `rclone config` needed!** Always run bare `gdrive readonly ...` / `gdrive mutate ...` directly in the shell (so Antigravity's plugin auth & permission policy work natively), and pass `--no-drive-sync` to `cloud_cover.py` / `cloud_tts.py`:
+     1. **Discover available models & songs first** (NEVER guess folder names when the user speaks in Chinese like "喜多" / "友希那"):
+        ```bash
+        gdrive readonly search --name-exact "AI_Voice_Studio" --json
+        gdrive readonly ls <AI_VOICE_STUDIO_ID> --json
+        gdrive readonly ls <RVC_MODELS_FOLDER_ID> --json      # list exact model folder names
+        gdrive readonly ls <MSST_INPUT_FOLDER_ID> --json      # list songs if song is on Drive
+        ```
+        Prefer **48 kHz `.pth`-only** models (fast ~55 MB upload, bright vocal presence) over 40 kHz `.pth + 200 MB .index` unless the user explicitly asks for the `.index` model.
+     2. **Download model & song locally into workspace**:
+        ```bash
+        mkdir -p ./models/<model_name> ./input
+        gdrive readonly download <PTH_FILE_ID> --out "./models/<model_name>/<filename>.pth"
+        # (if .index exists in that folder, download it to the same folder too)
+        gdrive readonly download <SONG_FILE_ID> --out "./input/<song_filename>"
+        ```
+     3. **Run Colab cover with `--model-dir` + `--no-drive-sync`**:
+        ```bash
+        python3 -u <SCRIPTS>/cloud_cover.py \
+          --song "./input/<song_filename>" \
+          --model-dir "./models/<model_name>" --no-drive-sync --gpu T4
+        ```
+     4. **Upload finished outputs back to Drive** (`AI_Voice_Studio/RVC/output/`):
+        ```bash
+        gdrive mutate mkdir "<base_tag>" --parent <RVC_OUTPUT_FOLDER_ID> --json
+        gdrive mutate upload "./output/<base_tag>/<base_tag>_mix_noclip.mp3" --parent <NEW_FOLDER_ID>
+        ```
+        *(Note: `gdrive mutate` may prompt the user once via Antigravity's permission policy — follow the `gdrive` skill's exact permission flow!)*
+2. **Mode B · Local `rclone` Auto-Bridge (`rclone` + `rclone.conf` configured)**:
+   - List models via `rclone lsd gdrive:AI_Voice_Studio/RVC/models/` if needed, then run `cloud_cover.py` / `cloud_tts.py` directly (pulls models and syncs outputs automatically).
+3. **Mode C · Local-Only Mode**:
+   - Place `.pth` (and optional `.index`) in `./models/<model>/` and run with `--model-dir "./models/<model>" --no-drive-sync`.
+
+### Step 0.4 · Zero-Memory Cloud TTS (`cloud_tts.py`) Without `characters.json`
+- Discover GPT-SoVITS assets under Drive `AI_Voice_Studio/GPT-SoVITS/` (`GPT_weights_v2ProPlus/`, `SoVITS_weights_v2ProPlus/`, `参考/`).
+- Download `.ckpt`, `.pth`, and a matching reference `.wav` (check `.txt` inside `参考/<char>/` for exact reference transcripts; if a standalone `.wav`'s Chinese filename is itself a full sentence, that filename stem is the exact reference text!).
+- Call `cloud_tts.py` directly with `--gpt`, `--sovits`, `--ref-audio`, `--ref-text`, `--ref-lang`, `--no-drive-sync`, `--gpu T4`.
+- **Multi-line batching rule (5+ lines)**: Do NOT call `cloud_tts.py` 20 times in a loop (reloads weights each time); instead, batch all lines in **one single T4 session** (load GPT-SoVITS once, synthesize all WAVs, tar & download, stop T4 in `finally`).
+
+### Step 0.5 · Background Wait & Delivery Discipline
+- Run `cloud_cover.py` as a background command with a generous notification timeout (`420–600s`). **NEVER** assume a cold run hung after 2–3 minutes (5-step MSST alone takes `5–8 min` on T4) and **NEVER** kill mid-download!
+- Always deliver **`*_mix_noclip.mp3`** as the primary listening file (plus the Google Drive path/URL if synced), and ALWAYS verify `colab sessions` shows `No active sessions found` (`0.00/hr`)!
 
 ---
 
 ## 1. Quick-Start & Shortest Path (冷启动 30 秒最短路径)
 
 ### Pre-Flight (30 seconds before touching GPU)
-1. **Locate the repo root** containing `scripts/cloud_cover.py` & `scripts/cloud_tts.py` (or check `studio_config.json` / `COLAB_STUDIO_CONFIG`). Run `python scripts/check_env.py` on a fresh machine to verify `colab`, `ffmpeg`, optional `rclone`, proxy, and model directories.
-2. **Verify input audio & duration** with `ffprobe` (avoid BlueStacks stripped `ffmpeg` on Windows) so Live vs Studio masters are never mixed up.
+1. **Verify input audio & duration** with `ffprobe` (never BlueStacks `ffmpeg` on Windows) so Live vs Studio masters are never mixed up.
+2. **Never confuse song names with model names** — always verify the exact song filename against actual model folder names before running.
 3. **Choose GPU**:
-   - **`--gpu T4` (Recommended Default)**: Instant boot (`~15–25s`), lowest cost (`~1.17 CU/hr`, also works on free Colab T4).
+   - **`--gpu T4` (Recommended Reliable Default)**: Instant boot (`~15–25s`), lowest cost (`~1.17 CU/hr`, also works on free Colab T4).
    - **`--gpu L4` (Colab Pro optional)**: ~2× faster separation/inference (`~1.9–2.7 CU/hr`) when available; automatically cleans `[?]` orphan GPUs and falls back to `T4` if congested.
-4. **Pick model cleanly**:
-   - Prefer clean **48 kHz `.pth`-only** models when available (fast ~55 MB upload, bright vocal presence, zero boost needed).
-   - If using a **40 kHz `.pth + .index`** model, keep `--index-rate 0.45` and warn the user if `.index` is `150–210 MB` (adds ~7–10 min upload on slow proxies).
 
 ### Copy-Pasteable Shortest-Path Commands
 
 ```bash
 # 0) First-time environment & cloud-bridge check
-python scripts/check_env.py
+python3 <SCRIPTS>/check_env.py
 
 # 1) STANDARD DAILY COVER (90% of songs — huaguan 5-step + 0ms drift patch + vol_env=0.25 + auto-stop GPU)
-python -u scripts/cloud_cover.py \
-  --song "path/to/song.mp3" \
-  --model YourVoiceModel --gpu T4
-
-#    Local-only mode (no Google Drive / no rclone required!):
-python -u scripts/cloud_cover.py \
-  --song "path/to/song.mp3" \
-  --model-dir "./models/YourVoiceModel" --no-drive-sync --gpu T4
+#    With rclone Drive bridge:
+python3 -u <SCRIPTS>/cloud_cover.py --song "path/to/song.mp3" --model YourVoiceModel --gpu T4
+#    Cloud AGY (after `gdrive readonly download`) or local-only mode:
+python3 -u <SCRIPTS>/cloud_cover.py --song "path/to/song.mp3" --model-dir "./models/YourVoiceModel" --no-drive-sync --gpu T4
 
 # 2) EXTREME 700Hz+ ROCK BELTS / HIGH-VIBRATO SONGS
 #    Adds surgical --auto-patch-crepe (keeps 95%+ pure rmvpe, replaces ONLY proven octave-halving/dropout valleys)
-python -u scripts/cloud_cover.py \
+python3 -u <SCRIPTS>/cloud_cover.py \
   --song "path/to/hard_rock_song.flac" \
-  --model YourVoiceModel --auto-patch-crepe --gpu T4
+  --model-dir "./models/YourVoiceModel" --auto-patch-crepe --no-drive-sync --gpu T4
 
-# 3) MULTI-SONG BATCH ON ONE WARM VM (saves ~6-8 min/song — pass --keep-alive on 1..N-1, omit on final song!)
-python -u scripts/cloud_cover.py --song "song1.mp3" --model YourVoiceModel --gpu T4 --session cover_batch --keep-alive
-python -u scripts/cloud_cover.py --song "song2.mp3" --model YourVoiceModel --gpu T4 --session cover_batch --keep-alive
-python -u scripts/cloud_cover.py --song "song3.mp3" --model YourVoiceModel --gpu T4 --session cover_batch
+# 3) MULTI-SONG BATCH ON ONE WARM VM (saves ~5-8 min/song — pass --keep-alive on 1..N-1, omit on final song!)
+python3 -u <SCRIPTS>/cloud_cover.py --song "song1.mp3" --model-dir "./models/M" --no-drive-sync --gpu T4 --session cover_batch --keep-alive
+python3 -u <SCRIPTS>/cloud_cover.py --song "song2.mp3" --model-dir "./models/M" --no-drive-sync --gpu T4 --session cover_batch --keep-alive
+python3 -u <SCRIPTS>/cloud_cover.py --song "song3.mp3" --model-dir "./models/M" --no-drive-sync --gpu T4 --session cover_batch
 
 # 4) DIAGNOSE MSST vs RVC ONLY (skips RVC, exports step2..step5_dry original vocals)
-python -u scripts/cloud_cover.py \
-  --song "path/to/song.flac" --extract-dry-only --gpu T4
+python3 -u <SCRIPTS>/cloud_cover.py --song "path/to/song.flac" --extract-dry-only --no-drive-sync --gpu T4
 
-# 5) CLOUD CHARACTER TTS (GPT-SoVITS v2ProPlus — always T4; configured in characters.json or passed directly)
-python -u scripts/cloud_tts.py \
-  --char example_char --text "你好呀，今天也一起加油吧！" --lang 中文 --out line_01.wav --gpu T4
+# 5) CLOUD CHARACTER TTS (GPT-SoVITS v2ProPlus — always T4)
+python3 -u <SCRIPTS>/cloud_tts.py \
+  --gpt "./gsv_models/char.ckpt" --sovits "./gsv_models/char.pth" \
+  --ref-audio "./refs/ref.wav" --ref-text "参考音频准确台词" --ref-lang 中文 \
+  --text "你好呀，今天也一起加油吧！" --lang 中文 --out line_01.wav --no-drive-sync --gpu T4
 
 # 6) LOCAL RAW 3-TRACK MIX (when stems are already local — 2 seconds, zero Colab cost)
-# Windows PowerShell:
-#   & "<SKILL_DIR>/scripts/mix_cover_raw.ps1" -LeadVocal rvc.wav -Instrumental inst.wav -Harmony harm.wav -Output mix_raw.wav
 # macOS / Linux:
 #   bash "<SKILL_DIR>/scripts/mix_cover_raw.sh" rvc.wav inst.wav harm.wav mix_raw.wav
+# Windows PowerShell:
+#   & "<SKILL_DIR>/scripts/mix_cover_raw.ps1" -LeadVocal rvc.wav -Instrumental inst.wav -Harmony harm.wav -Output mix_raw.wav
 ```
 
 ---
 
-## 2. End-to-End Local ↔ Colab Architecture (零弹窗本机桥全链路)
+## 2. End-to-End Host ↔ Colab Architecture (零弹窗中控桥全链路)
 
 ```text
-[Local PC (Windows / macOS / Linux)]                       [Google Colab Ephemeral GPU VM]
-  1. Model cache: <models_dir>/<model>/                      (NEVER install/run rclone here!)
-     (optional: pull once via local rclone + system proxy)
-  2. Resolve song (local path OR drive:<filename>)
-  3. ensure_session(T4/L4; L4 fail -> sweep [?] -> T4)
-  4. Chunked 15 MB MD5-verified `colab upload`  ──────────►  /content/in_song.* & /content/models/<m>/
+[Host Machine: Cloud AGY Linux VM or Local PC]               [Google Colab Ephemeral GPU VM]
+  1. Fetch models/song (native `gdrive` plugin CLI,          (NEVER install/run rclone here!)
+     OR local `rclone` + proxy, OR local ./models/)
+  2. ensure_session(T4/L4; L4 fail -> sweep [?] -> T4)
+  3. Chunked 15 MB MD5-verified `colab upload`  ──────────►  /content/in_song.* & /content/models/<m>/
      (warm VM with matching MD5 skips upload!)
-  5. Clear stale cover_job.* & launch detached nohup ─────►  /content/cover_worker.py:
+  4. Clear stale cover_job.* & launch detached nohup ─────►  /content/cover_worker.py:
                                                                [1] pip `audio-separator[gpu]` (sys PyTorch)
                                                                [2] 5-Step MSST (`--preset huaguan`, norm=1.0)
                                                                [3] `uv` Applio Py3.11 venv (`unsafe-best-match`)
@@ -83,20 +141,20 @@ python -u scripts/cloud_tts.py \
                                                                    + RVC `rmvpe` (+ optional `--auto-patch-crepe`)
                                                                    + 5-point 10ms drift verification log
                                                                [4] Stereo 3-track f32le mix + linear -1.0dBFS MP3
-  6. Poll `/content/cover_job.done` & `.log` every 20s
+  5. Poll `/content/cover_job.done` & `.log` every 20s
      + lightweight `colab exec` keepalive every 120s
        (beats Colab's 22-minute idle-kernel reaper!)
-  7. Pull MP3s FIRST (420s timeout, 5 retries)  ◄──────────  /content/cover_out/*
+  6. Pull MP3s FIRST (420s timeout, 5 retries)  ◄──────────  /content/cover_out/*
      (optional `--keep-stems` FLACs pulled second)
-  8. `finally`: ALWAYS `colab stop -s <session>`
+  7. `finally`: ALWAYS `colab stop -s <session>`
      (unless `--keep-alive`), print sessions + usage
-  9. Optional local `rclone copy` -> <remote>:<drive_root>/RVC/output/<base_tag>
+  8. Sync outputs back to Drive (via `rclone` or `gdrive mutate upload`)
 ```
 
 **Why this architecture is rock-solid**:
 - Installing or running `rclone` inside Colab triggers Google's abuse monitor and kills the VM within `55–75s`.
 - `colab drivemount` forces manual browser OAuth popups on every ephemeral VM and frequently stalls.
-- Local `rclone` (with automatic Windows registry / `HTTPS_PROXY` detection) + chunked MD5 `colab upload` eliminates both failure modes completely.
+- Keeping Drive credentials on the host (`gdrive` plugin CLI on Cloud AGY or `rclone` locally) + chunked MD5 `colab upload` eliminates both failure modes completely.
 
 ---
 
@@ -138,36 +196,30 @@ Always pass `--mdxc_batch_size 4 --mdxc_overlap 4 --use_autocast --normalization
 | Scenario | Exact Solution | What NOT to Do |
 | :--- | :--- | :--- |
 | **Case 1 · Extreme `700 Hz+` rock belts / octave-halving / choking** | Add **`--auto-patch-crepe`**. Runs secondary `crepe` pass (`+65–85s` on T4) and crossfades `crepe` (100ms raised-cosine at `<-45 dBFS` valleys) ONLY over proven octave-halving (`fr ≈ 0.5*fd`) or `>10.5 dB` dropout spans. Keeps 95%+ pure `rmvpe`. Optional bonus: `--pitch -2` + local `ffmpeg` `-af "rubberband=pitch=0.89089872"` on `inst` + `harmony` (requires `--keep-stems`). | Do NOT run full-song `crepe` (adds throat rasp). Do NOT pass `hybrid[...]` (crashes Applio CLI at `pipeline.py` L307 with `UnboundLocalError`). |
-| **Case 2 · 40 kHz `.index` models or deep cross-timbre songs** | Keep **`--index-rate 0.45 --volume-envelope 0.25 --protect 0.33`** (or `vol_env 0.35–0.45` under `--preset hybrid`). Warn user if `.index` is `150–210 MB` (~7–10 min upload on slow proxies); batch with `--keep-alive`. | NEVER set `index_rate 0.75–0.90` (causes slurred Japanese consonants). NEVER set `vol_env 0.0` (`-7.43 dB` crush) or `1.0` (quiet-verse `-9.3 dB` dropout & high-note grit). |
+| **Case 2 · 40 kHz `.index` models or deep cross-timbre songs** | Keep **`--index-rate 0.45 --volume-envelope 0.25 --protect 0.33`** (or `vol_env 0.35–0.45` under `--preset hybrid`). Note: over slow home proxies, `150–210 MB .index` adds ~7–10 min upload; on Cloud AGY direct fiber it uploads in ~15–40s! | NEVER set `index_rate 0.75–0.90` (causes slurred Japanese consonants). NEVER set `vol_env 0.0` (`-7.43 dB` crush) or `1.0` (quiet-verse `-9.3 dB` dropout & high-note grit). |
 | **Case 3 · Ultra-dense modern rock where `inst_v1e` leaks drums/guitars** | Switch to **`--preset hybrid`** (`bs_roformer_instrumental_resurrection_unwa` + `bs_roformer_vocals_revive_v2_unwa` + classic `aufr33_viperx` + `anvuew` + `aufr33`). Adds ~3–4 min on T4. | NEVER use `--preset sota2026` (`frazer_becruily` leaks J-Rock center choruses into RVC robotic pitch glitches). |
 | **Case 4 · Heavy live/studio reverb** | Add **`--extra-dereverb`** (Step 5B `dereverb-echo_mel_band_roformer_sdr_13.4843_v2.ckpt` with RMS guard). | Never trust bare filename tags on dereverb/debleed models without RMS comparison. |
 | **Case 5 · Tuning RVC params or diagnosing MSST vs RVC** | Run `--extract-dry-only` first OR reuse already-downloaded `*_stem_orig_dry.flac` / `*_orig_dry_vocal.mp3` (~30–40s per RVC trial on warm VM). | Never re-run full 5-step MSST just to sweep RVC parameters. |
 | **Case 6 · Multiple versions of a song (Live vs Studio)** | Run `ffprobe` first to check exact duration/codec/bitrate. | Never assume two files with similar names share the same master. |
-| **Case 7 · Cloud Character TTS (`cloud_tts.py`)** | Always pass **`--gpu T4`**. Configure character presets in `characters.json` (copy from `characters.example.json`) OR pass `--gpt`, `--sovits`, `--ref-audio`, `--ref-text` directly. Batch lines with `--keep-alive` on `1..N-1`. | Never use L4 for TTS; never omit reference audio & exact reference transcript. |
+| **Case 7 · Cloud Character TTS (`cloud_tts.py`)** | Always pass **`--gpu T4`**. Use `--char <key>` (if `characters.json` exists) OR pass `--gpt`, `--sovits`, `--ref-audio`, `--ref-text`, `--ref-lang` directly. Batch 2–4 lines with `--keep-alive` on `1..N-1`; for 5+ lines, batch in one single Python invocation on one T4 VM. | Never use L4 for TTS; never omit reference audio & exact reference transcript. |
 
 ---
 
 ## 5. Measured Wall-Clock & Compute-Unit (CU) Budget Table
 
-Measured from real 4:00–5:35 J-Rock songs over a ~350–500 KB/s proxy:
-
-| Stage (4–5.5 min song) | Colab **T4** (~1.17 CU/hr, instant boot) | Colab **L4** (~1.9–2.7 CU/hr, may congest) | Warm VM (`--keep-alive`) |
+| Stage (4–5.5 min song) | Colab **T4** (~1.17 CU/hr, instant boot) | Colab **L4** (~1.9–2.7 CU/hr, may congest) | Cloud AGY Direct Fiber Note |
 | :--- | :--- | :--- | :--- |
-| GPU Allocation | `~15–25 s` | `~20 s` (up to `6 min` timeout → auto T4 fallback) | `0 s` |
-| Upload song (`10–35 MB`) | `~20–90 s` | same | `0 s` if MD5 matches |
-| Upload 48k `.pth`-only (`~55 MB`) | `~1.5–2.5 min` (4 chunks) | same | `0 s` (MD5 skip) |
-| Upload 40k `.pth + 200 MB .index` | `~7–10 min` (18 chunks @ 350 KB/s!) | same | `0 s` (MD5 skip) |
-| Cold env install (`audio-sep` + `uv` Applio) | `~2.2–2.8 min` | `~1.5–2.2 min` | `0 s` |
+| GPU Allocation | `~15–25 s` | `~20 s` (up to `6 min` timeout → auto T4 fallback) | same |
+| Upload song + 48k `.pth` (~70 MB) | `~2–3.5 min` (home proxy) | same | **`~5–15 s` on Cloud AGY!** |
+| Upload 40k `.pth + 200 MB .index` | `~7–10 min` (home proxy) | same | **`~15–40 s` on Cloud AGY!** |
+| Cold env install (`audio-sep` + `uv` Applio) | `~2.2–2.8 min` | `~1.5–2.2 min` | `0 s` on warm `--keep-alive` |
 | MSST 5-Step `--preset huaguan` (Song 1 cold) | `~8.0–8.5 min` (incl. ~2 GB model pull) | `~3.5–4.5 min` | — |
 | MSST 5-Step `--preset huaguan` (Song 2..N cached) | `~5.5–7.3 min` | `~2.5–3.5 min` | same |
-| RVC `rmvpe` | `~50–75 s` (1st) / `~29–38 s` (warm) | `~25–35 s` (1st) / `~18–25 s` (warm) | `~29–38 s` (T4) / `~20 s` (L4) |
-| Optional `--auto-patch-crepe` pass | `+65–85 s` | `+35–45 s` | same |
-| Mix + `0 ms` check + pull 4 MP3s + `stop` | `~1.5–2.5 min` (`+2–3 min` if `--keep-stems`) | same | same |
-| **Total · 1 Song Cold (`.pth`-only, `huaguan`)** | **`~13–16 min` (`~0.25–0.35 CU`)** | **`~8–11 min` (`~0.35–0.50 CU`)** | — |
-| **Total · 1 Song Cold (`+200MB .index`)** | **`~20–24 min` (`~0.40–0.50 CU`)** | **`~15–19 min` (`~0.55–0.75 CU`)** | — |
+| RVC `rmvpe` / Optional `--auto-patch-crepe` | `~50–75 s` (`+65–85 s` crepe) | `~25–35 s` (`+35–45 s` crepe) | `~29–38 s` warm T4 |
+| Mix + `0 ms` check + pull 4 MP3s + `stop` | `~1.5–2.5 min` (home proxy) | same | **`~20–30 s` on Cloud AGY!** |
+| **Total · 1 Song Cold (`.pth`-only, `huaguan`)** | **`~10–13 min` Cloud AGY / `~13–16 min` proxy (`~0.25–0.35 CU`)** | **`~6–8 min` Cloud AGY / `~8–11 min` proxy (`~0.35–0.50 CU`)** | — |
 | **Total · Song 2..N Warm (`--keep-alive`)** | **`~6.5–8.5 min` (`~0.12–0.16 CU`)** | **`~3.5–5.0 min` (`~0.15–0.20 CU`)** | — |
-| **Total · 4-Song Single-VM Batch + AutoPatch** | **`~44 min` (`~1.0–1.5 CU`)** | `~22–28 min` | — |
-| **Total · Cloud GPT-SoVITS TTS (`cloud_tts.py`, T4)** | Cold `~4–6 min` (`~0.10 CU`) | Do not use L4 | Warm `~15–30 s` / line |
+| **Total · Cloud GPT-SoVITS TTS (`cloud_tts.py`, T4)** | Cold `~4–6 min` (`~0.10–0.37 CU` incl. batch) | Do not use L4 | Warm `~15–30 s` / line |
 
 ---
 
@@ -180,7 +232,7 @@ Measured from real 4:00–5:35 J-Rock songs over a ~350–500 KB/s proxy:
 
 ---
 
-## 7. Complete Battle-Tested Pitfall Compendium (29 Verified Guardrails)
+## 7. Complete Battle-Tested Pitfall Compendium (30 Verified Guardrails)
 
 ### A. Colab Runtime & GPU Billing
 1. **NEVER install/run `rclone` inside Colab**: Abuse monitor terminates GPU VMs in `55–75s`.
@@ -192,33 +244,34 @@ Measured from real 4:00–5:35 J-Rock songs over a ~350–500 KB/s proxy:
 7. **`colab exec` has NO `-c` flag**: Always execute via `-f <temp.py>`.
 8. **Unaliased `[?]` orphan GPUs**: `colab stop --all` ignores `[?]` endpoints left by timed-out `colab new` calls; kill explicitly with `colab stop -s <endpoint-id>`.
 
-### B. Proxy & Transfer
-9. **Proxy-aware local `rclone`**: Auto-read Windows system proxy (`HKCU\...\Internet Settings\ProxyServer`) or `HTTP_PROXY`/`HTTPS_PROXY` env vars.
-10. **Non-fatal `rclone.conf` writeback notice**: Sandbox `Access is denied` on OAuth token save does not break completed transfers (`rc == 0`).
-11. **Slow proxy + uncaught `TimeoutExpired`**: Catch `TimeoutExpired` inside download loops with `300–420s` timeouts & 5 retries; pull MP3s before large FLACs so timeouts never trigger `finally` to kill a finished VM.
-12. **Chunked MD5 uploads**: Split >15 MB uploads into chunks, verify remote MD5, and fast-skip matching files on warm VMs.
+### B. Host Network, Cloud AGY `gdrive`, Proxy & Transfer
+9. **Cloud AGY Linux VMs with `gdrive` plugin**: Do NOT force `rclone config`! Use bare `gdrive readonly ls/download` before `--no-drive-sync`, and bare `gdrive mutate mkdir/upload` afterward so Antigravity's plugin auth & permission rules work cleanly.
+10. **Linux vs Windows `rclone` flags**: `--local-no-preallocate --local-no-sparse` are Windows `rclone v1.76+` workarounds and can error on older Linux `apt install rclone`; our scripts automatically guard them with `sys.platform == "win32"`.
+11. **Non-fatal `rclone.conf` writeback notice**: Sandbox `Access is denied` on OAuth token save does not break completed transfers (`rc == 0`).
+12. **Slow proxy + uncaught `TimeoutExpired`**: Catch `TimeoutExpired` inside download loops with `300–420s` timeouts & 5 retries; pull MP3s before large FLACs so timeouts never trigger `finally` to kill a finished VM.
+13. **Chunked MD5 uploads**: Split >15 MB uploads into chunks, verify remote MD5, and fast-skip matching files on warm VMs.
 
 ### C. MSST Separation
-13. **Mandatory `--normalization 1.0`**: Default `0.9` silently cuts accompaniment by `-1.12 dB`; `0.0` raises `ValueError`. Install `audio-separator[gpu]` in system Python with `--use_autocast`.
-14. **Never skip Step 5 (`denoise_mel_band_roformer_aufr33_sdr_27.9959.ckpt`)**: Leaves subtle noise haze that degrades RVC clarity.
-15. **Stem-tag regex & renaming**: Rename outputs `step1_other.wav`..`step5_dry.wav` and parse ONLY regex `_\(([^)]+)\)_` so words like `reverb`/`echo` in model names never invert selection.
-16. **Inverted YAML stem tags on `debleed`/dereverb models**: Guard Steps 4–5 with `pick_clean_vocal_stem()` RMS comparison.
-17. **Never use `frazer_becruily` (`--preset sota2026`) on J-Rock/anime tracks**: Leaks center-panned choruses into RVC pitch glitches; keep `aufr33_viperx`.
+14. **Mandatory `--normalization 1.0`**: Default `0.9` silently cuts accompaniment by `-1.12 dB`; `0.0` raises `ValueError`. Install `audio-separator[gpu]` in system Python with `--use_autocast`.
+15. **Never skip Step 5 (`denoise_mel_band_roformer_aufr33_sdr_27.9959.ckpt`)**: Leaves subtle noise haze that degrades RVC clarity.
+16. **Stem-tag regex & renaming**: Rename outputs `step1_other.wav`..`step5_dry.wav` and parse ONLY regex `_\(([^)]+)\)_` so words like `reverb`/`echo` in model names never invert selection.
+17. **Inverted YAML stem tags on `debleed`/dereverb models**: Guard Steps 4–5 with `pick_clean_vocal_stem()` RMS comparison.
+18. **Never use `frazer_becruily` (`--preset sota2026`) on J-Rock/anime tracks**: Leaks center-panned choruses into RVC pitch glitches; keep `aufr33_viperx`.
 
 ### D. Applio / RVC Math & Inference
-18. **1-line `0 ms` zero-drift patch**: `t = t // self.window * self.window` → `t = t // (self.window * 2) * (self.window * 2)` in `Applio/rvc/infer/pipeline.py` L508.
-19. **`uv pip install --index-strategy unsafe-best-match`**: Required with `--extra-index-url https://download.pytorch.org/whl/cu126` (cuts Applio install from ~5m to ~1m44s). Set `MPLBACKEND=Agg`.
-20. **Always pass `--index-path ""` for `.pth`-only models**: Omitting it crashes Applio CLI; note `protect` is a no-op when `index` is `None`.
-21. **`--volume-envelope` physics**: `0.0` crushes vocals `-7.43 dB`; `1.0` causes quiet-verse `-4.6` to `-9.3 dB` dropouts & high-note grit; **`0.25`** is the classic sweet spot.
-22. **Applio `hybrid[...]` CLI crash**: `pipeline.py` L307 throws `UnboundLocalError: f0`; use `rmvpe` + `--auto-patch-crepe`.
-23. **RVC v2 vs Seed-VC**: Dedicated trained RVC v2 models beat zero-shot Seed-VC on character timbre lock, clean silence floor, and high-energy rock stability.
+19. **1-line `0 ms` zero-drift patch**: `t = t // self.window * self.window` → `t = t // (self.window * 2) * (self.window * 2)` in `Applio/rvc/infer/pipeline.py` L508.
+20. **`uv` guard + `--index-strategy unsafe-best-match`**: Ensure `uv` exists on Colab (`pip install -q uv` if absent), then pass `--index-strategy unsafe-best-match` with `--extra-index-url https://download.pytorch.org/whl/cu126` (cuts Applio install from ~5m to ~1m44s). Set `MPLBACKEND=Agg`.
+21. **Always pass `--index-path ""` for `.pth`-only models**: Omitting it crashes Applio CLI; note `protect` is a no-op when `index` is `None`.
+22. **`--volume-envelope` physics**: `0.0` crushes vocals `-7.43 dB`; `1.0` causes quiet-verse `-4.6` to `-9.3 dB` dropouts & high-note grit; **`0.25`** is the classic sweet spot.
+23. **Applio `hybrid[...]` CLI crash**: `pipeline.py` L307 throws `UnboundLocalError: f0`; use `rmvpe` + `--auto-patch-crepe`.
+24. **RVC v2 vs Seed-VC**: Dedicated trained RVC v2 models beat zero-shot Seed-VC on character timbre lock, clean silence floor, and high-energy rock stability.
 
 ### E. Mixing & Audition
-24. **FFmpeg `amix` mono-collapse trap**: Always upmix 1-ch vocal via `pan=stereo|c0=c0|c1=c0` before `amix`, otherwise the entire stereo backing collapses to mono!
-25. **No `aecho` / no multi-stage EQ-reverb-limiter DSP**: Raw 3-track stereo addition + pure linear `-1.0 dBFS` peak scaling preserves natural presence with 0 delay.
-26. **FFmpeg `-ac 1` `+3.01 dB` measurement bias**: Always use exact `(L + R) / 2` in NumPy.
+25. **FFmpeg `amix` mono-collapse trap**: Always upmix 1-ch vocal via `pan=stereo|c0=c0|c1=c0` before `amix`, otherwise the entire stereo backing collapses to mono!
+26. **No `aecho` / no multi-stage EQ-reverb-limiter DSP**: Raw 3-track stereo addition + pure linear `-1.0 dBFS` peak scaling preserves natural presence with 0 delay.
+27. **FFmpeg `-ac 1` `+3.01 dB` measurement bias**: Always use exact `(L + R) / 2` in NumPy.
 
-### F. Windows Toolchain & GPT-SoVITS
-27. **Avoid BlueStacks `ffmpeg.exe`** on Windows (lacks FLAC).
-28. **Windows encoding**: `.bat`/`.cmd` must be 100% pure ASCII + CRLF; no UTF-8 BOM on `.py`/`.json`/`.md`.
-29. **GPT-SoVITS requirements**: Reference audio + exact transcript are mandatory; `cloud_tts.py` auto-installs `resampy` and locks compatible Gradio.
+### F. Cross-Platform Toolchain & GPT-SoVITS
+28. **Avoid BlueStacks `ffmpeg.exe`** on Windows (lacks FLAC); on Ubuntu/Debian install `ffmpeg` via `sudo apt-get install -y ffmpeg` and use `python3`.
+29. **Windows encoding**: `.bat`/`.cmd` must be 100% pure ASCII + CRLF; no UTF-8 BOM on `.py`/`.json`/`.md`.
+30. **GPT-SoVITS requirements**: Reference audio + exact transcript are mandatory; `cloud_tts.py` auto-installs `resampy` and locks compatible Gradio.
